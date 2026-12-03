@@ -6,11 +6,13 @@
 var SUPABASE_URL = 'https://wyyurayswvzuovofyseh.supabase.co';
 var SUPABASE_ANON_KEY = 'sb_publishable_G8iz7v3aOpS1fFSoTOT56Q_fmbLi8x3';
 
-// Consulta GET a una tabla. cb(error, arrayDeFilas)
-function sbGet(tabla, filtros, cb) {
+// La TV NO lee tablas: llama a una función de la base de datos que le devuelve
+// únicamente los datos de su propio device_id. cb(error, respuesta)
+function obtenerConfigTv(deviceId, cb) {
     var xhr = new XMLHttpRequest();
-    xhr.open('GET', SUPABASE_URL + '/rest/v1/' + tabla + '?' + filtros + '&select=*', true);
+    xhr.open('POST', SUPABASE_URL + '/rest/v1/rpc/tv_obtener_config', true);
     xhr.setRequestHeader('apikey', SUPABASE_ANON_KEY);
+    xhr.setRequestHeader('Content-Type', 'application/json');
     xhr.setRequestHeader('Accept', 'application/json');
     xhr.timeout = 15000;
     xhr.onreadystatechange = function () {
@@ -20,25 +22,17 @@ function sbGet(tabla, filtros, cb) {
             try {
                 datos = JSON.parse(xhr.responseText);
             } catch (e) {
-                cb(new Error('Respuesta no válida de ' + tabla));
+                cb(new Error('Respuesta no válida del servidor'));
                 return;
             }
             cb(null, datos);
         } else if (xhr.status === 0) {
             cb(new Error('Sin conexión con el servidor'));
         } else {
-            cb(new Error('HTTP ' + xhr.status + ' en ' + tabla));
+            cb(new Error('HTTP ' + xhr.status));
         }
     };
-    xhr.send();
-}
-
-function buscarDispositivo(deviceId, cb) {
-    sbGet('authorized_devices', 'device_id=eq.' + encodeURIComponent(deviceId), cb);
-}
-
-function buscarConfig(userEmail, cb) {
-    sbGet('apartments_config', 'user_email=eq.' + encodeURIComponent(userEmail), cb);
+    xhr.send(JSON.stringify({ p_device_id: deviceId }));
 }
 
 // Aviso de error visible en la TV (no tiene consola)
@@ -70,7 +64,7 @@ function leerParametroUrl(nombre) {
 var translations = {
     es: {
         welcome: "Bienvenidos a Aruba",
-        message: "Esperamos que disfrutéis de una estancia inolvidable.",
+        message: "Esperamos que disfruten de una estancia inolvidable.",
         cardTitle1: "📶 Conexión y Datos",
         cardTitle2: "🌴 Guía de Aruba",
         cardGuideDesc: "Escanea para descubrir recomendaciones, restaurantes y playas.",
@@ -143,7 +137,17 @@ var CLAVE_DEVICE_ID = 'aruba_tv_device_id:' + window.location.pathname.replace(/
 var CLAVE_DEVICE_ID_ANTIGUA = 'aruba_tv_device_id';
 
 function generarDeviceId() {
-    return 'tv_' + Math.random().toString(36).substring(2, 11) + '_' + new Date().getTime();
+    var aleatorio = '';
+    try {
+        var bytes = new Uint8Array(16);
+        (window.crypto || window.msCrypto).getRandomValues(bytes);
+        for (var i = 0; i < bytes.length; i++) {
+            aleatorio += ('0' + bytes[i].toString(16)).slice(-2);
+        }
+    } catch (e) {
+        aleatorio = Math.random().toString(36).substring(2, 11) + Math.random().toString(36).substring(2, 11);
+    }
+    return 'tv_' + aleatorio;
 }
 
 function obtenerDeviceId() {
@@ -151,8 +155,12 @@ function obtenerDeviceId() {
         var nuevoId = generarDeviceId();
         localStorage.setItem(CLAVE_DEVICE_ID, nuevoId);
         // Quitamos ?reset=true de la URL para no regenerar el ID en cada recarga
-        if (window.history && window.history.replaceState) {
-            window.history.replaceState({}, document.title, window.location.pathname);
+        try {
+            if (window.history && window.history.replaceState) {
+                window.history.replaceState({}, document.title, window.location.pathname);
+            }
+        } catch (e) {
+            // Algunos navegadores no permiten cambiar la URL en file:// (pruebas en local)
         }
         return nuevoId;
     }
@@ -279,8 +287,39 @@ function reiniciarDispositivo() {
     location.reload();
 }
 
+// Pantalla de bloqueo por cuenta suspendida. NO borra nada: la TV conserva su identidad
+// y, cuando se reactiva la cuenta, vuelve sola a su estado anterior.
+function mostrarSuspension() {
+    var el = document.getElementById('suspensionOverlay');
+    if (!el) {
+        el = document.createElement('div');
+        el.id = 'suspensionOverlay';
+        el.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;background:#0f172a;color:#ffffff;z-index:99998;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;font-family:Poppins,sans-serif;padding:5%;';
+        el.innerHTML =
+            '<div style="font-size:5rem;margin-bottom:1.5rem;">⏸️</div>' +
+            '<h1 style="font-size:3rem;font-weight:700;color:#38bdf8;margin-bottom:1rem;">Servicio suspendido temporalmente</h1>' +
+            '<p style="font-size:1.6rem;opacity:0.9;margin-bottom:2rem;">Contacta con tu anfitrión o con el administrador.</p>' +
+            '<p style="font-size:1.3rem;opacity:0.7;">Service temporarily suspended. Please contact your host.</p>';
+        document.body.appendChild(el);
+    }
+    el.style.display = 'flex';
+    if (typeof audio !== 'undefined' && audio) {
+        try { audio.pause(); } catch (e) {}
+    }
+}
+
+function ocultarSuspension() {
+    var el = document.getElementById('suspensionOverlay');
+    if (el && el.style.display !== 'none') {
+        el.style.display = 'none';
+        if (typeof audio !== 'undefined' && audio) {
+            intentarReproducir(function () {});
+        }
+    }
+}
+
 function verificarVinculacionYCargar() {
-    buscarDispositivo(currentDeviceId, function (err, dispositivos) {
+    obtenerConfigTv(currentDeviceId, function (err, respuesta) {
         if (err) {
             console.error("Error al verificar vinculación:", err);
             mostrarAviso('Error de conexión: ' + err.message + ' — reintentando...');
@@ -289,12 +328,12 @@ function verificarVinculacionYCargar() {
         }
 
         // --- Dispositivo todavía sin vincular: QR y espera ---
-        if (dispositivos.length === 0) {
+        if (!respuesta || !respuesta.vinculado) {
             mostrarPantallaEmparejamiento();
 
             var intervaloEspera = setInterval(function () {
-                buscarDispositivo(currentDeviceId, function (err2, check) {
-                    if (!err2 && check.length > 0) {
+                obtenerConfigTv(currentDeviceId, function (err2, check) {
+                    if (!err2 && check && check.vinculado) {
                         clearInterval(intervaloEspera);
                         window.location.reload();
                     }
@@ -303,102 +342,64 @@ function verificarVinculacionYCargar() {
             return;
         }
 
-        // --- Dispositivo vinculado: cargar configuración ---
-        var userEmail = dispositivos[0].user_email;
-        buscarConfig(userEmail, function (err3, configs) {
-            if (err3) {
-                console.error("Error al cargar configuración:", err3);
-                mostrarAviso('Error de conexión: ' + err3.message + ' — reintentando...');
-                setTimeout(verificarVinculacionYCargar, 10000);
-                return;
-            }
+        // --- Dispositivo vinculado: la configuración ya viene mezclada desde el servidor ---
+        var config = respuesta.config;
+        if (!config) {
+            console.error("Configuración no encontrada para esta pantalla");
+            mostrarPantallaEmparejamiento();
+            return;
+        }
 
-            if (configs.length === 0) {
-                console.error("Configuración no encontrada para el usuario:", userEmail);
-                mostrarPantallaEmparejamiento();
-                return;
-            }
-
-            var cuenta = configs[0];
-
-            if (cuenta.is_suspended) {
-                alert("Esta cuenta ha sido suspendida por el administrador.");
-                localStorage.clear();
-                location.reload();
-                return;
-            }
-
-            var config = configEfectiva(cuenta, dispositivos[0]);
-
-            ocultarAviso();
+        ocultarAviso();
+        if (config.is_suspended) {
+            // Cuenta suspendida: se bloquea la pantalla pero se conserva el dispositivo
+            ultimaConfigAplicada = '';
+            mostrarSuspension();
+        } else {
             ultimaConfigAplicada = JSON.stringify(config);
             aplicarDatos(config);
-            iniciarSondeo(userEmail);
-        });
+        }
+        iniciarSondeo();
     });
 }
 
-// Combina la configuración general de la cuenta con la de esta pantalla.
-// Si la pantalla tiene "contenido propio", sus campos rellenos mandan sobre los de la cuenta.
-function configEfectiva(cuenta, dispositivo) {
-    var resultado = {};
-    var clave;
-    for (clave in cuenta) {
-        if (cuenta.hasOwnProperty(clave)) resultado[clave] = cuenta[clave];
-    }
-    if (dispositivo && dispositivo.use_custom) {
-        var campos = ['guest_name', 'lang', 'wifi_name', 'wifi_pass', 'phone', 'checkout', 'guide_url'];
-        for (var i = 0; i < campos.length; i++) {
-            if (dispositivo[campos[i]]) resultado[campos[i]] = dispositivo[campos[i]];
-        }
-    }
-    return resultado;
-}
-
 // Sondeo cada 5 s: detecta cambios de configuración, suspensión y desvinculación
-function iniciarSondeo(userEmail) {
+function iniciarSondeo() {
     var enCurso = false;
 
     setInterval(function () {
         if (enCurso) return;
         enCurso = true;
 
-        buscarDispositivo(currentDeviceId, function (errD, dispositivos) {
-            if (errD) {
+        obtenerConfigTv(currentDeviceId, function (err, respuesta) {
+            enCurso = false;
+
+            if (err) {
                 // Un fallo de red NO debe desvincular la TV: se reintenta en el siguiente ciclo
-                console.error("Error comprobando dispositivo:", errD);
-                enCurso = false;
+                console.error("Error en sondeo automático:", err);
                 return;
             }
 
-            if (dispositivos.length === 0) {
+            if (!respuesta || !respuesta.vinculado) {
                 reiniciarDispositivo();
                 return;
             }
 
-            buscarConfig(userEmail, function (errC, configs) {
-                enCurso = false;
-                if (errC) {
-                    console.error("Error en sondeo automático:", errC);
-                    return;
-                }
-                if (configs.length === 0) return;
+            var config = respuesta.config;
+            if (!config) return;
 
-                var cuenta = configs[0];
-                if (cuenta.is_suspended) {
-                    localStorage.clear();
-                    location.reload();
-                    return;
-                }
+            if (config.is_suspended) {
+                mostrarSuspension();
+                return;
+            }
+            ocultarSuspension();
 
-                var config = configEfectiva(cuenta, dispositivos[0]);
-                var huella = JSON.stringify(config);
-                if (huella !== ultimaConfigAplicada) {
-                    ultimaConfigAplicada = huella;
-                    aplicarDatos(config);
-                }
-                ocultarAviso();
-            });
+            var huella = JSON.stringify(config);
+            if (huella !== ultimaConfigAplicada) {
+                ultimaConfigAplicada = huella;
+                aplicarDatos(config);
+            }
+            ocultarAviso();
         });
     }, 5000);
 }

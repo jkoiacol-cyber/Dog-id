@@ -64,7 +64,7 @@ function leerParametroUrl(nombre) {
 var translations = {
     es: {
         welcome: "Bienvenidos a Aruba",
-        message: "Esperamos que disfruten de una estancia inolvidable.",
+        message: "Esperamos que disfrutéis de una estancia inolvidable.",
         cardTitle1: "📶 Conexión y Datos",
         cardTitle2: "🌴 Guía de Aruba",
         cardGuideDesc: "Escanea para descubrir recomendaciones, restaurantes y playas.",
@@ -76,7 +76,8 @@ var translations = {
         weatherRain: "Lluvia ligera",
         weatherShowers: "Chubascos",
         weatherStorm: "Tormenta",
-        weatherDefault: "Soleado"
+        weatherDefault: "Soleado",
+        ecoMsg: "Al salir de la habitación, apagar el aire acondicionado nos ayuda a cuidar la isla. ¡Gracias!"
     },
     en: {
         welcome: "Welcome to Aruba",
@@ -92,7 +93,8 @@ var translations = {
         weatherRain: "Light rain",
         weatherShowers: "Showers",
         weatherStorm: "Storm",
-        weatherDefault: "Sunny"
+        weatherDefault: "Sunny",
+        ecoMsg: "When you head out, switching off the A/C helps us look after the island. Thank you!"
     },
     de: {
         welcome: "Willkommen auf Aruba",
@@ -108,7 +110,8 @@ var translations = {
         weatherRain: "Leichter Regen",
         weatherShowers: "Schauer",
         weatherStorm: "Sturm",
-        weatherDefault: "Sonnig"
+        weatherDefault: "Sonnig",
+        ecoMsg: "Wenn Sie das Zimmer verlassen, hilft das Ausschalten der Klimaanlage, die Insel zu schützen. Vielen Dank!"
     },
     nl: {
         welcome: "Welkom op Aruba",
@@ -124,7 +127,8 @@ var translations = {
         weatherRain: "Lichte regen",
         weatherShowers: "Buien",
         weatherStorm: "Storm",
-        weatherDefault: "Zonnig"
+        weatherDefault: "Zonnig",
+        ecoMsg: "Als je er even op uit gaat, helpt het uitzetten van de airco ons om voor het eiland te zorgen. Dank je wel!"
     }
 };
 
@@ -224,6 +228,68 @@ function ponerTexto(id, texto) {
     if (el) el.textContent = texto;
 }
 
+// ==========================================
+// PIE DE PÁGINA: marca + mensaje amable de ahorro de energía
+// ==========================================
+// El pie alterna con un fundido suave entre el nombre del alojamiento y un mensaje breve
+// que invita a apagar el aire acondicionado al salir. Sin avisos ni colores llamativos.
+var pieTimer = null;
+var pieMostrandoEco = false;
+var ecoActivo = true;
+
+function prepararPie() {
+    var footer = document.querySelector('.footer');
+    if (!footer) return false;
+    if (!footer.getAttribute('data-listo')) {
+        var marca = footer.innerHTML;
+        footer.innerHTML = '<span class="footer-item footer-marca visible">' + marca + '</span>' +
+                           '<span class="footer-item footer-eco" id="ecoNote"></span>';
+        footer.setAttribute('data-listo', '1');
+    }
+    return true;
+}
+
+function mostrarEnPie(eco) {
+    var m = document.querySelector('.footer-marca');
+    var e = document.querySelector('.footer-eco');
+    if (!m || !e) return;
+    m.className = 'footer-item footer-marca' + (eco ? '' : ' visible');
+    e.className = 'footer-item footer-eco' + (eco ? ' visible' : '');
+    pieMostrandoEco = eco;
+}
+
+function cicloPie() {
+    clearTimeout(pieTimer);
+    if (!ecoActivo) {
+        mostrarEnPie(false);
+        pieTimer = null;
+        return;
+    }
+    mostrarEnPie(!pieMostrandoEco);
+    // El nombre del alojamiento se ve 6 s y el mensaje 14 s
+    pieTimer = setTimeout(cicloPie, pieMostrandoEco ? 14000 : 6000);
+}
+
+function actualizarPie(t, config) {
+    if (!prepararPie()) return;
+
+    var ecoNote = document.getElementById('ecoNote');
+    if (ecoNote) ecoNote.textContent = '🍃 ' + t.ecoMsg;
+
+    var activo = config.eco_message !== false;
+    if (activo !== ecoActivo || pieTimer === null) {
+        ecoActivo = activo;
+        clearTimeout(pieTimer);
+        pieTimer = null;
+        pieMostrandoEco = false;
+        mostrarEnPie(false);
+        if (activo) {
+            // Empieza con el nombre del alojamiento y, pasados unos segundos, aparece el mensaje
+            pieTimer = setTimeout(cicloPie, 6000);
+        }
+    }
+}
+
 function aplicarDatos(config) {
     if (!config) {
         console.error("¡Atención! El objeto config llegó vacío o nulo.");
@@ -242,6 +308,7 @@ function aplicarDatos(config) {
     var t = translations[langCode];
 
     ponerTexto("guest", guest);
+    actualizarPie(t, config);
     ponerTexto("welcome", t.welcome);
     ponerTexto("message", t.message);
     ponerTexto("cardTitle1", t.cardTitle1);

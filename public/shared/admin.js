@@ -179,6 +179,7 @@ async function cargarTodo() {
     renderAcceso();
     renderPantallas();
     escribirCampos($('camposGenerales'), configGeneral || {});
+    $('ecoMensaje').checked = !configGeneral || configGeneral.eco_message !== false;
 }
 
 function limites() {
@@ -286,6 +287,7 @@ async function guardarConfiguracionGeneral(event) {
         const datos = Object.assign(
             { user_email: usuarioActual.email },
             leerCampos($('camposGenerales')),
+            { eco_message: $('ecoMensaje').checked },
             { updated_at: Date.now() }
         );
 

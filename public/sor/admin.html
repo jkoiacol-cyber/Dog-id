@@ -207,6 +207,9 @@
     .plegable-cuerpo { padding: 0 16px 16px; }
     .btn-cerrar { width: 100%; margin-top: 6px; }
 
+    .check { display: flex; align-items: flex-start; gap: 12px; margin: 4px 0 18px; padding: 12px 14px; border: 1px solid rgba(255,255,255,0.15); border-radius: 12px; cursor: pointer; color: #f8fafc; font-size: 0.9rem; line-height: 1.4; }
+    .check input { width: 20px; height: 20px; min-height: 0; margin-top: 2px; flex-shrink: 0; accent-color: #38bdf8; }
+    .check small { display: block; color: #94a3b8; font-size: 0.78rem; margin-top: 2px; }
     .error-login { color: #ef4444; font-size: 0.85rem; margin-top: 12px; min-height: 1.2em; }
 
     #toast {
@@ -283,6 +286,10 @@
                 <p class="ayuda" id="ayudaGeneral" style="display: none;">Es lo que muestran todas tus pantallas, salvo las que tengan contenido propio (puedes cambiarlo en «Mis pantallas»).</p>
                 <form id="configForm">
                     <div id="camposGenerales"></div>
+                    <label class="check" for="ecoMensaje">
+                        <input type="checkbox" id="ecoMensaje" checked>
+                        <span>Mostrar en la TV un mensaje amable para apagar el aire acondicionado al salir<small>Aparece de forma discreta en la parte inferior, alternando con el nombre de tu alojamiento.</small></span>
+                    </label>
                     <button type="submit" class="btn" id="btnGuardarGeneral">Actualizar pantalla de la TV</button>
                 </form>
             </section>
